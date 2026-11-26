@@ -117,3 +117,36 @@ fn memory_reset() {
         .expect_err("Heap should be empty");
     assert_eq!(memory.hp, MEM_SIZE);
 }
+
+#[test]
+fn instruction_fetch_matches_general_reads_at_vm_boundaries() {
+    let mut memory = MemoryInstance::new();
+    memory.grow_stack(8).unwrap();
+    memory
+        .write_noownerchecks(0usize, 8usize)
+        .unwrap()
+        .copy_from_slice(b"abcdefgh");
+    let mut hp = VM_MAX_RAM;
+    memory
+        .grow_heap_by(Reg::<SP>::new(&8), RegMut::<HP>::new(&mut hp), 8)
+        .unwrap();
+    memory
+        .write_noownerchecks(hp, 8usize)
+        .unwrap()
+        .copy_from_slice(b"ijklmnop");
+    for pc in [
+        0,
+        1,
+        4,
+        5,
+        8,
+        hp - 1,
+        hp,
+        hp + 4,
+        hp + 5,
+        VM_MAX_RAM,
+        u64::MAX,
+    ] {
+        assert_eq!(memory.read_instruction(pc), memory.read_bytes::<_, 4>(pc));
+    }
+}

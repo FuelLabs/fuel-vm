@@ -45,7 +45,7 @@ where
         let pc = self.registers[RegId::PC];
 
         let raw_instruction: [u8; 4] =
-            self.memory().read_bytes(pc).map_err(|reason| {
+            self.memory().read_instruction(pc).map_err(|reason| {
                 InterpreterError::PanicInstruction(PanicInstruction::error(
                     reason,
                     0, // The value is meaningless since fetch was out-of-bounds

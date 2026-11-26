@@ -276,6 +276,19 @@ impl MemoryInstance {
         }
     }
 
+    /// Fetch a word of bytecode directly from the stack when it is resident there.
+    pub(super) fn read_instruction(&self, pc: Word) -> Result<[u8; 4], PanicReason> {
+        if let Ok(offset) = usize::try_from(pc)
+            && let Some(word) = self
+                .stack
+                .get(offset..)
+                .and_then(|tail| tail.first_chunk::<4>())
+        {
+            return Ok(*word);
+        }
+        self.read_bytes(pc)
+    }
+
     /// Reads a constant-sized byte array from memory, if possible.
     pub fn read_bytes<A: ToAddr, const C: usize>(
         &self,

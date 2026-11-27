@@ -1024,7 +1024,25 @@ where
                 // Check whether the instruction will be executed in a call context
                 let in_call = !self.frames.is_empty();
 
-                match self.execute::<false>() {
+                #[allow(unused_mut)]
+                let mut accelerated = None;
+                match accelerated.unwrap_or_else(|| {
+                    let mut raw = self.fetch_instruction()?;
+                    let mut may_stream = true;
+                    loop {
+                        // Dispatch specialized script instruction paths.
+
+                        if may_stream && !self.debugger.is_active() {
+                            let (next, retired) = self.stream_mixed94(raw)?;
+                            if retired {
+                                raw = next;
+                                may_stream = false;
+                                continue;
+                            }
+                        }
+                        return self.instruction_per_inner::<false>(raw);
+                    }
+                }) {
                     // Proceeding with the execution normally
                     Ok(ExecuteState::Proceed) => continue,
                     // Debugger events are returned directly to the caller

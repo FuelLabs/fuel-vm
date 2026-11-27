@@ -1,0 +1,262 @@
+use super::*;
+use crate::{
+    checked_transaction::IntoChecked,
+    interpreter::{
+        InterpreterParams,
+        MemoryInstance,
+    },
+    prelude::*,
+};
+use fuel_asm::{
+    Instruction,
+    op,
+};
+use fuel_tx::{
+    ConsensusParameters,
+    Finalizable,
+    Script,
+    TransactionBuilder,
+};
+
+type Vm = Interpreter<MemoryInstance, MemoryStorage, Script>;
+
+fn checked_vm(code: &[[u8; 4]], gas: Word) -> Vm {
+    let consensus = ConsensusParameters::default();
+    let tx = TransactionBuilder::script(code.iter().flatten().copied().collect(), vec![])
+        .script_gas_limit(gas)
+        .add_fee_input()
+        .finalize()
+        .into_checked(Default::default(), &consensus)
+        .unwrap()
+        .into_ready(0, consensus.gas_costs(), consensus.fee_params(), None)
+        .unwrap();
+    let mut vm = Vm::with_storage(
+        MemoryInstance::new(),
+        MemoryStorage::default(),
+        InterpreterParams::new(0, &consensus),
+    );
+    vm.init_script(tx).unwrap();
+    vm
+}
+
+fn words(instructions: &[Instruction]) -> Vec<[u8; 4]> {
+    instructions.iter().map(|op| op.to_bytes()).collect()
+}
+
+fn compare_entry(mut fast: Vm) -> (ProgramState, Vm, usize) {
+    let mut reference = fast.clone();
+    // An active debugger with stepping disabled runs the original one-instruction
+    // path to completion, including receipts and output/fee finalization.
+    reference.set_single_stepping(false);
+    assert!(reference.debugger.is_active());
+    assert!(!fast.debugger.is_active());
+    let before = RETIRED.get();
+    let actual = fast.run_program().unwrap();
+    let streamed = RETIRED.get() - before;
+    let expected = reference.run_program().unwrap();
+    assert_eq!(
+        RETIRED.get() - before,
+        streamed,
+        "debugger entered streaming path"
+    );
+    assert_eq!(actual, expected);
+    assert_eq!(fast.registers, reference.registers);
+    assert_eq!(fast.memory(), reference.memory());
+    assert_eq!(fast.receipts(), reference.receipts());
+    assert_eq!(fast.tx, reference.tx);
+    (actual, fast, streamed)
+}
+
+#[test]
+fn r94_architectural_differential_real_script_entry_and_single_step() {
+    let code = words(&[
+        op::cfei(144),
+        op::move_(16, RegId::SSP),
+        op::addi(17, 16, 64),
+        op::movi(18, 35),
+        op::sw(16, 18, 0),
+        op::mcpi(17, 16, 8),
+        op::lw(19, 17, 0),
+        op::ret(19),
+    ]);
+    let vm = checked_vm(&code, 1_000_000);
+    let mut stepped = vm.clone();
+    let pc = stepped.registers[RegId::PC];
+    let before = RETIRED.get();
+    stepped.execute::<false>().unwrap();
+    assert_eq!(stepped.registers[RegId::PC], pc + 4);
+    assert_eq!(RETIRED.get(), before);
+    let (state, _, count) = compare_entry(vm);
+    assert_eq!(state, ProgramState::Return(35));
+    assert!(
+        count >= 7,
+        "real script did not run through all mixed operations"
+    );
+}
+
+#[test]
+fn r94_architectural_differential_dynamic_code_suffix() {
+    // The fetch rule checks the start address. A legal unaligned fetch at SSP-1
+    // therefore observes three live operand bytes in the owned stack above SSP.
+    let encoded = op::movi(22, 0xabc).to_bytes();
+    let code = words(&[
+        op::cfei(32),
+        op::movi(18, encoded[1].into()),
+        op::movi(19, encoded[2].into()),
+        op::movi(20, encoded[3].into()),
+        op::sb(RegId::SSP, 18, 0),
+        op::sb(RegId::SSP, 19, 1),
+        op::sb(RegId::SSP, 20, 2),
+        op::subi(16, RegId::SSP, 1),
+        op::jal(RegId::ZERO, 16, 0),
+        op::ret(RegId::ONE),
+    ]);
+    let mut fast = checked_vm(&code, 1_000_000);
+    let end = fast.registers[RegId::SSP];
+    // The loader supplies the executable opcode; all operand writes below use guest SB.
+    fast.memory_mut()
+        .write_bytes_noownerchecks(end - 1, [encoded[0]])
+        .unwrap();
+    let mut reference = fast.clone();
+    let first = fast.fetch_instruction().unwrap();
+    let e = fast.stream_mixed94(first).unwrap_err();
+    let f = loop {
+        match reference.execute::<false>() {
+            Ok(ExecuteState::Proceed) => (),
+            Ok(other) => panic!("unexpected control result: {other:?}"),
+            Err(e) => break e,
+        }
+    };
+    assert_eq!(e.instruction(), f.instruction());
+    assert_eq!(e.panic_reason(), Some(PanicReason::MemoryNotExecutable));
+    assert_eq!(e.panic_reason(), f.panic_reason());
+    assert_eq!(fast.registers[22], 0xabc);
+    assert_eq!(fast.registers[RegId::PC], end + 3);
+    assert_eq!(fast.registers, reference.registers);
+    assert_eq!(fast.memory(), reference.memory());
+}
+
+// A deterministic generator keeps a failing program reproducible by its seed.
+fn random(state: &mut u64) -> u32 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*state >> 32) as u32
+}
+
+#[test]
+fn r94_architectural_differential_mixed_random_checked_transactions() {
+    let mut retired = 0;
+    for seed in 0_u64..96 {
+        let mut state = seed.wrapping_add(9209);
+        let mut program = vec![
+            op::cfei(192),
+            op::move_(16, RegId::SSP),
+            op::addi(17, 16, 64),
+            op::movi(18, 8),
+            op::movi(19, 2),
+            op::flag(19),
+            op::movi(32, 7),
+        ];
+        let sources = [
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            u8::from(RegId::PC),
+            u8::from(RegId::CGAS),
+            u8::from(RegId::GGAS),
+            u8::from(RegId::OF),
+            u8::from(RegId::ERR),
+            u8::from(RegId::ZERO),
+            u8::from(RegId::ONE),
+        ];
+        for _ in 0..48 {
+            let a = 32 + (random(&mut state) % 8) as u8;
+            let b = sources[(random(&mut state) as usize) % sources.len()];
+            let c = sources[(random(&mut state) as usize) % sources.len()];
+            let imm = (random(&mut state) % 24) as u16;
+            let op = match random(&mut state) % 24 {
+                0 => op::move_(a, b),
+                1 => op::movi(a, imm.into()),
+                2 => op::add(a, b, c),
+                3 => op::addi(a, b, imm),
+                4 => op::sub(a, b, c),
+                5 => op::subi(a, b, imm),
+                6 => op::mul(a, b, c),
+                7 => op::muli(a, b, imm),
+                8 => op::xor(a, b, c),
+                9 => op::andi(a, b, imm),
+                10 => op::or(a, b, c),
+                11 => op::not(a, b),
+                12 => op::eq(a, b, c),
+                13 => op::lt(a, b, c),
+                14 => op::lw(a, 16, imm % 6),
+                15 => op::sw(17, b, imm % 5),
+                16 => op::lb(a, 17, imm),
+                17 => op::sb(16, b, imm),
+                18 => op::mcpi(16, 17, imm),
+                19 => op::mcp(17, 16, 18),
+                20 => op::jnzf(a, RegId::ZERO, 1),
+                21 => op::gt(a, b, c),
+                22 => op::ori(a, b, imm),
+                _ => op::xori(a, b, imm),
+            };
+            program.push(op);
+        }
+        program.extend([op::move_(40, 32), op::ret(40), op::ret(RegId::ONE)]);
+        let gas = if seed % 4 == 0 {
+            10 + (seed * 5)
+        } else {
+            1_000_000
+        };
+        let (_, _, n) = compare_entry(checked_vm(&words(&program), gas));
+        retired += n;
+    }
+    assert!(retired > 2500);
+}
+
+#[test]
+fn r94_architectural_differential_failures_and_control_edges() {
+    let mut invalid = op::move_(16, RegId::ONE).to_bytes();
+    invalid[3] |= 1;
+    let ends = [
+        invalid,
+        op::subi(RegId::ZERO, RegId::ZERO, 1).to_bytes(),
+        op::subi(21, RegId::ZERO, 1).to_bytes(),
+        op::lw(RegId::ZERO, RegId::GGAS, 4095).to_bytes(),
+        op::sw(RegId::IS, 16, 0).to_bytes(),
+        op::mcpi(16, 16, 8).to_bytes(),
+        op::mcp(16, 17, RegId::CGAS).to_bytes(),
+        op::jal(RegId::ONE, 16, 0).to_bytes(),
+        op::jnzb(RegId::ONE, RegId::GGAS, 4095).to_bytes(),
+        op::cfsi(8192).to_bytes(),
+        [0, 31, 91, 115],
+    ];
+    for raw in ends {
+        let mut seq = words(&[
+            op::cfei(64),
+            op::move_(16, RegId::SSP),
+            op::addi(17, 16, 32),
+        ]);
+        seq.extend([raw, op::ret(RegId::ONE).to_bytes()]);
+        for gas in [0, 1, 8, 1000, 1_000_000] {
+            let _ = compare_entry(checked_vm(&seq, gas));
+        }
+    }
+    let seq = words(&[
+        op::movi(17, 2),
+        op::subi(17, 17, 1),
+        op::jnzb(17, RegId::ZERO, 0),
+        op::jal(20, 20, 0),
+        op::jmpf(RegId::ZERO, 0),
+        op::ret(17),
+    ]);
+    let (state, _, n) = compare_entry(checked_vm(&seq, 1000));
+    assert_eq!(state, ProgramState::Return(0));
+    assert!(n >= 7);
+}

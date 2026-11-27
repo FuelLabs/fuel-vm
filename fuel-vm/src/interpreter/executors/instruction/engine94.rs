@@ -37,6 +37,7 @@ where
             let imm12 = Word::from(word & 0xfff);
             let pc = self.registers[RegId::PC];
             // Successful fetch guarantees pc < VM_MAX_RAM.
+            #[allow(clippy::arithmetic_side_effects)]
             let mut next = pc + 4;
 
             macro_rules! fail {
@@ -54,6 +55,8 @@ where
             }
             macro_rules! valid_encoding {
                 ($mask:expr) => {
+                    // A zero mask denotes an instruction with no reserved operand bits.
+                    #[allow(clippy::bad_bit_mask)]
                     if word & $mask != 0 {
                         fail!(PanicReason::InvalidInstruction)
                     }
@@ -100,7 +103,9 @@ where
                     }
                     self.registers[RegId::OF] = high;
                     self.registers[RegId::ERR] = 0;
-                    self.registers[a] = result as Word;
+                    #[allow(clippy::cast_possible_truncation)] // The high word is in OF.
+                    let low = result as Word;
+                    self.registers[a] = low;
                 }};
             }
             let address = |base: Word, offset: Word| {
@@ -155,6 +160,7 @@ where
                 Opcode::SB => {
                     charge!(sb);
                     let addr = checked!(address(self.registers[a], imm12));
+                    #[allow(clippy::cast_possible_truncation)] // SB stores the low byte.
                     let byte = self.registers[b] as u8;
                     let owner = self.ownership_registers();
                     checked!(self.memory.as_mut().write_bytes(owner, addr, [byte]));
@@ -214,6 +220,31 @@ where
                         }
                     }
                 }
+                Opcode::PSHL | Opcode::PSHH | Opcode::POPL | Opcode::POPH => {
+                    use crate::constraints::reg_key::ProgramRegistersSegment::{
+                        High,
+                        Low,
+                    };
+                    let mask = fuel_asm::Imm24::new(word & 0xff_ffff);
+                    match opcode {
+                        Opcode::PSHL => {
+                            charge!(pshl);
+                            checked!(self.push_selected_registers(Low, mask));
+                        }
+                        Opcode::PSHH => {
+                            charge!(pshh);
+                            checked!(self.push_selected_registers(High, mask));
+                        }
+                        Opcode::POPL => {
+                            charge!(popl);
+                            checked!(self.pop_selected_registers(Low, mask));
+                        }
+                        _ => {
+                            charge!(poph);
+                            checked!(self.pop_selected_registers(High, mask));
+                        }
+                    }
+                }
                 Opcode::CFEI => {
                     let bytes = Word::from(word & 0xff_ffff);
                     checked!(self.gas_charge(self.gas_costs().cfei().resolve(bytes)));
@@ -231,7 +262,12 @@ where
             self.registers[RegId::PC] = next;
             retired = true;
             #[cfg(all(test, feature = "std", feature = "test-helpers"))]
-            RETIRED.set(RETIRED.get() + 1);
+            RETIRED.set(
+                RETIRED
+                    .get()
+                    .checked_add(1)
+                    .expect("retired count overflow"),
+            );
             // A preceding effect or indirect branch can change the next word to be
             // executed.
             raw = self.fetch_instruction()?;

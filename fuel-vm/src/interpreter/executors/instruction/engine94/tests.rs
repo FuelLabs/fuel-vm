@@ -52,13 +52,10 @@ fn compare_entry(mut fast: Vm) -> (ProgramState, Vm, usize) {
     assert!(!fast.debugger.is_active());
     let before = RETIRED.get();
     let actual = fast.run_program().unwrap();
-    let streamed = RETIRED.get() - before;
+    let after = RETIRED.get();
+    let streamed = after.checked_sub(before).expect("retired count decreased");
     let expected = reference.run_program().unwrap();
-    assert_eq!(
-        RETIRED.get() - before,
-        streamed,
-        "debugger entered streaming path"
-    );
+    assert_eq!(RETIRED.get(), after, "debugger entered streaming path");
     assert_eq!(actual, expected);
     assert_eq!(fast.registers, reference.registers);
     assert_eq!(fast.memory(), reference.memory());
@@ -259,4 +256,137 @@ fn r94_architectural_differential_failures_and_control_edges() {
     let (state, _, n) = compare_entry(checked_vm(&seq, 1000));
     assert_eq!(state, ProgramState::Return(0));
     assert!(n >= 7);
+}
+
+#[test]
+fn r99_mask_stream_segments_alias_stack_and_meter() {
+    let mask = (1 << 23) | 1;
+    let code = words(&[
+        op::movi(16, 11),
+        op::movi(39, 21),
+        op::movi(40, 31),
+        op::movi(63, 41),
+        op::pshl(mask),
+        op::pshh(mask),
+        op::movi(31, 77),
+        op::sw(RegId::SSP, 31, 0),
+        op::movi(16, 0),
+        op::movi(39, 0),
+        op::movi(40, 0),
+        op::movi(63, 0),
+        op::poph(mask),
+        op::popl(mask),
+        op::ret(16),
+    ]);
+    let (state, vm, retired) = compare_entry(checked_vm(&code, 1_000_000));
+    assert_eq!(state, ProgramState::Return(77));
+    assert_eq!(vm.registers[39], 21);
+    assert_eq!(vm.registers[40], 31);
+    assert_eq!(vm.registers[63], 41);
+    assert_eq!(vm.registers[RegId::SP], vm.registers[RegId::SSP]);
+    assert_eq!(
+        retired,
+        code.len() - 1,
+        "all four mask operations must retire inside the stream"
+    );
+
+    for mask in [0, 1, 1 << 23, 0xAAAAAA, 0xFFFFFF] {
+        let code = words(&[
+            op::pshh(mask),
+            op::pshl(mask),
+            op::popl(mask),
+            op::poph(mask),
+            op::ret(RegId::ONE),
+        ]);
+        let affordable = checked_vm(&code, 1000);
+        let price = affordable.gas_costs();
+        let first = price.pshh();
+        let second = first + price.pshl();
+        let third = second + price.popl();
+        let fourth = third + price.poph();
+        for budget in [
+            0,
+            first.saturating_sub(1),
+            first,
+            second,
+            third,
+            fourth,
+            fourth + price.ret(),
+        ] {
+            let (_, _, n) = compare_entry(checked_vm(&code, budget));
+            if budget >= fourth {
+                assert_eq!(n, 4);
+            }
+        }
+    }
+}
+
+#[test]
+fn r99_mask_stream_stack_faults_and_heap_overlap() {
+    let code = words(&[op::pshl(1), op::poph(3), op::ret(RegId::ONE)]);
+    let (state, vm, retired) = compare_entry(checked_vm(&code, 10000));
+    assert_eq!(state, ProgramState::Revert(0));
+    assert_eq!(retired, 1);
+    assert_eq!(vm.registers[RegId::SP], vm.registers[RegId::SSP] + 8);
+    let code = words(&[op::pshl(1), op::pshh(1), op::ret(RegId::ONE)]);
+    let mut vm = checked_vm(&code, 10000);
+    // Materialize a valid heap leaving one word for the stack. The first push
+    // exactly touches HP; the second must trap without committing its stack change.
+    let free = vm.registers[RegId::HP] - vm.registers[RegId::SP];
+    vm.allocate(free - 8).unwrap();
+    let (state, vm, retired) = compare_entry(vm);
+    assert_eq!(state, ProgramState::Revert(0));
+    assert_eq!(retired, 1);
+    assert_eq!(vm.registers[RegId::SP], vm.registers[RegId::HP]);
+}
+
+#[test]
+fn r99_mask_stream_nested_call_frames() {
+    use crate::call::Call;
+    use fuel_asm::GTFArgs;
+    use fuel_types::canonical::Serialize;
+    let mut context = TestBuilder::new(7331);
+    let callee = vec![
+        op::movi(16, 11),
+        op::movi(40, 31),
+        op::pshl(1),
+        op::pshh(1),
+        op::movi(16, 0),
+        op::movi(40, 0),
+        op::poph(1),
+        op::popl(1),
+        op::log(16, 40, RegId::ZERO, RegId::ZERO),
+        op::ret(16),
+    ];
+    let id = context.setup_contract(callee, None, None).contract_id;
+    let script = vec![
+        op::movi(16, 111),
+        op::movi(40, 222),
+        op::pshl(1),
+        op::pshh(1),
+        op::gtf_args(17, RegId::ZERO, GTFArgs::ScriptData),
+        op::call(17, RegId::ZERO, RegId::ZERO, RegId::CGAS),
+        op::movi(16, 0),
+        op::movi(40, 0),
+        op::poph(1),
+        op::popl(1),
+        op::log(16, 40, RegId::ZERO, RegId::ZERO),
+        op::ret(16),
+    ];
+    let receipt = context
+        .start_script(script, Call::new(id, 0, 0).to_bytes().to_vec())
+        .script_gas_limit(1_000_000)
+        .contract_input(id)
+        .fee_input()
+        .contract_output(&id)
+        .execute();
+    let logs: Vec<_> = receipt
+        .receipts()
+        .iter()
+        .filter_map(|r| match r {
+            Receipt::Log { id, ra, rb, .. } => Some((*id, *ra, *rb)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(logs, vec![(id, 11, 31), (ContractId::default(), 111, 222)]);
 }

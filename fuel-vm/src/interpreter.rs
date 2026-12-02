@@ -671,7 +671,10 @@ impl CheckedMetadata for ScriptCheckedMetadata {
     fn balances(&self) -> InitialBalances {
         InitialBalances {
             non_retryable: self.non_retryable_balances.clone(),
-            retryable: Some(self.retryable_balance),
+            retryable: self
+                .non_retryable_balances
+                .contains_key(&self.base_asset_id)
+                .then_some(self.retryable_balance),
         }
     }
 }

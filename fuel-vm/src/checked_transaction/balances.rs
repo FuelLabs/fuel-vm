@@ -39,8 +39,6 @@ where
         .policies()
         .get(PolicyType::MaxFee)
         .ok_or(ValidityError::TransactionMaxFeeNotSet)?;
-    // Base change on revert excludes retryable message funds.
-    non_retryable_balances.entry(*base_asset_id).or_default();
     let balance = non_retryable_balances
         .entry(tx.fee_asset_id(base_asset_id)?)
         .or_default();
@@ -91,6 +89,8 @@ fn add_up_input_balances<T: field::Inputs>(
             // Sum data messages
             Input::MessageDataSigned(MessageDataSigned { amount, .. })
             | Input::MessageDataPredicate(MessageDataPredicate { amount, .. }) => {
+                // Base change on revert excludes retryable message funds.
+                non_retryable_balances.entry(*base_asset_id).or_default();
                 retryable_balance = retryable_balance.checked_add(*amount)?;
             }
             Input::Contract(_) => {}

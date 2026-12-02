@@ -262,8 +262,7 @@ impl Policies {
             return false;
         }
 
-        self.get(PolicyType::FeeAsset)
-            .is_none_or(|index| u16::try_from(index).is_ok())
+        true
     }
 
     /// Helper function to generate values arrays based on the `PoliciesBits`.

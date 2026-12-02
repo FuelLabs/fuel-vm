@@ -114,6 +114,31 @@ fn correct_change_is_provided_for_coin_outputs_script() {
     assert_eq!(change, input_amount - spend_amount);
 }
 
+#[test]
+fn non_base_fee_asset_uses_only_input_assets_at_the_input_limit() {
+    let rng = &mut StdRng::seed_from_u64(2322);
+    let key = SecretKey::random(rng);
+    let fee_asset = AssetId::new([7; 32]);
+    let other_asset = AssetId::new([8; 32]);
+    let mut params = ConsensusParameters::standard();
+    params.set_tx_params(params.tx_params().with_max_inputs(2));
+
+    let tx = TransactionBuilder::script(vec![], vec![])
+        .add_unsigned_coin_input(key, rng.r#gen(), 10, fee_asset, rng.r#gen())
+        .add_unsigned_coin_input(key, rng.r#gen(), 20, other_asset, rng.r#gen())
+        .add_output(Output::change(Default::default(), 0, fee_asset))
+        .fee_asset(0)
+        .max_fee_limit(4)
+        .finalize()
+        .into_checked(Default::default(), &params)
+        .unwrap();
+
+    let balances = RuntimeBalances::try_from(tx.metadata().balances()).unwrap();
+    assert_eq!(balances.balance(&fee_asset), Some(6));
+    assert_eq!(balances.balance(&other_asset), Some(20));
+    assert_eq!(balances.balance(params.base_asset_id()), None);
+}
+
 #[rstest::rstest]
 fn change_with_retryable_base_and_separate_fee_asset(
     #[values(false, true)] revert: bool,

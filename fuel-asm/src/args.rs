@@ -40,8 +40,6 @@ crate::enum_try_from! {
         GetGasPrice = 0x07,
         /// Get owner of the transaction.
         GetOwner = 0x08,
-        /// Get the memory address of the fee asset ID.
-        GetFeeAssetId = 0x09,
     },
     Immediate18
 }
@@ -340,7 +338,6 @@ fn encode_gm_args() {
         GMArgs::GetChainId,
         GMArgs::TxStart,
         GMArgs::BaseAssetId,
-        GMArgs::GetFeeAssetId,
     ];
 
     args.into_iter().for_each(|a| {

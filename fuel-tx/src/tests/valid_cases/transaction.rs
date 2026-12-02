@@ -400,7 +400,7 @@ fn fee_asset_requires_a_change_output() {
         (1, ValidityError::TransactionFeeAssetIndexOutOfBounds),
         (
             u64::from(u16::MAX) + 1,
-            ValidityError::TransactionPoliciesAreInvalid,
+            ValidityError::TransactionFeeAssetIndexOutOfBounds,
         ),
     ] {
         tx.policies_mut().set(PolicyType::FeeAsset, Some(index));

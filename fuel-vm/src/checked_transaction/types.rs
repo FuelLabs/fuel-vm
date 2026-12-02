@@ -230,6 +230,12 @@ pub mod script {
                 retryable_balance,
             } = initial_free_balances(&self, consensus_params.base_asset_id())?;
 
+            if non_retryable_balances.len()
+                > usize::from(consensus_params.tx_params().max_inputs())
+            {
+                return Err(fuel_tx::ValidityError::TransactionInputsMax.into());
+            }
+
             let metadata = CheckedMetadata {
                 fee_asset_id: self.fee_asset_id(consensus_params.base_asset_id())?,
                 base_asset_id: *consensus_params.base_asset_id(),

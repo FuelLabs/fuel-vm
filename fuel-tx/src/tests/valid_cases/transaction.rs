@@ -1090,6 +1090,7 @@ fn create__check__errors_if_input_non_base_asset_id() {
         )
         .add_output(Output::change(rng.r#gen(), rng.r#gen(), AssetId::BASE))
         .add_output(Output::change(rng.r#gen(), rng.r#gen(), asset_id))
+        .fee_asset(1)
         .finalize()
         .check(block_height, &test_params())
         .expect_err("Expected erroneous transaction");

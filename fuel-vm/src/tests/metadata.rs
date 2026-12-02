@@ -70,6 +70,56 @@ fn alloc_bytearray<const S: usize>(reg: u8, v: [u8; S]) -> Vec<Instruction> {
 }
 
 #[test]
+fn predicate_resolves_the_fee_asset() {
+    let params = ConsensusParameters::standard();
+    let base = *params.base_asset_id();
+    let predicate: Vec<u8> = [
+        op::gtf_args(0x10, RegId::ZERO, GTFArgs::PolicyTypes),
+        op::andi(0x10, 0x10, PoliciesBits::FeeAsset.bits() as u16),
+        op::jnzi(0x10, 5),
+        op::gm_args(0x11, GMArgs::BaseAssetId),
+        op::ji(7),
+        op::gtf_args(0x10, RegId::ZERO, GTFArgs::PolicyFeeAsset),
+        op::gtf_args(0x11, 0x10, GTFArgs::OutputCoinAssetId),
+        op::gtf_args(0x12, RegId::ZERO, GTFArgs::InputCoinAssetId),
+        op::movi(0x13, AssetId::LEN as u32),
+        op::meq(0x10, 0x11, 0x12, 0x13),
+        op::ret(0x10),
+    ]
+    .into_iter()
+    .collect();
+    for (explicit, asset) in [(false, base), (true, base), (true, AssetId::new([7; 32]))]
+    {
+        let mut builder = TransactionBuilder::script(vec![], vec![]);
+        builder
+            .add_input(Input::coin_predicate(
+                Default::default(),
+                Input::predicate_owner(&predicate),
+                1,
+                asset,
+                Default::default(),
+                0,
+                predicate.clone(),
+                vec![],
+            ))
+            .add_output(Output::variable(Default::default(), 0, Default::default()))
+            .add_output(Output::change(Default::default(), 0, asset))
+            .max_fee_limit(0);
+        if explicit {
+            builder.fee_asset(1);
+        }
+        let mut tx = builder.finalize();
+        tx.estimate_predicates(
+            &params.clone().into(),
+            MemoryInstance::new(),
+            &EmptyStorage,
+        )
+        .unwrap();
+        tx.into_checked(Default::default(), &params).unwrap();
+    }
+}
+
+#[test]
 fn metadata() {
     let rng = &mut StdRng::seed_from_u64(2322u64);
 

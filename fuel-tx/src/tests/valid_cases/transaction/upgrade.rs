@@ -391,15 +391,13 @@ fn check__cannot_have_coin_with_non_base_asset_id() {
     let block_height = 1000.into();
     let secret = SecretKey::random(rng);
 
+    let asset = rng.r#gen();
+
     // Given
     let tx = valid_upgrade_transaction()
-        .add_unsigned_coin_input(
-            secret,
-            rng.r#gen(),
-            rng.r#gen(),
-            rng.r#gen(),
-            rng.r#gen(),
-        )
+        .add_unsigned_coin_input(secret, rng.r#gen(), rng.r#gen(), asset, rng.r#gen())
+        .add_output(Output::change(Default::default(), 0, asset))
+        .fee_asset(0)
         .finalize_as_transaction();
 
     // When

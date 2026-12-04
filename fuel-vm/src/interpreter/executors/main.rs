@@ -1028,15 +1028,15 @@ where
                 let mut accelerated = None;
                 match accelerated.unwrap_or_else(|| {
                     let mut raw = self.fetch_instruction()?;
-                    let mut may_stream = true;
+                    let mut may_run_instruction_loop = true;
                     loop {
                         // Dispatch specialized script instruction paths.
 
-                        if may_stream && !self.debugger.is_active() {
-                            let (next, retired) = self.stream_mixed94(raw)?;
+                        if may_run_instruction_loop && !self.debugger.is_active() {
+                            let (next, retired) = self.run_instruction_loop(raw)?;
                             if retired {
                                 raw = next;
-                                may_stream = false;
+                                may_run_instruction_loop = false;
                                 continue;
                             }
                         }

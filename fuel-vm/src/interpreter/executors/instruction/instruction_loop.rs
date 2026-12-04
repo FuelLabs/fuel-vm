@@ -16,11 +16,10 @@ where
     Ecal: EcalHandler,
     V: Verifier,
 {
-    /// Return the already-fetched first instruction outside the streaming subset.
-    /// A caller with earlier script optimizations may pass the word through those
-    /// gates again if the stream advanced the program counter.
+    /// Run consecutive supported script instructions and return the first unhandled
+    /// instruction. The flag indicates whether the loop completed any instructions.
     #[inline]
-    pub(in crate::interpreter) fn stream_mixed94(
+    pub(in crate::interpreter) fn run_instruction_loop(
         &mut self,
         first: [u8; 4],
     ) -> Result<([u8; 4], bool), InterpreterError<S::DataError>> {

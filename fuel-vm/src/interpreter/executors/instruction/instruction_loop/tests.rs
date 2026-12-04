@@ -65,7 +65,7 @@ fn compare_entry(mut fast: Vm) -> (ProgramState, Vm, usize) {
 }
 
 #[test]
-fn r94_architectural_differential_real_script_entry_and_single_step() {
+fn script_entry_uses_instruction_loop_and_single_step_bypasses_it() {
     let code = words(&[
         op::cfei(144),
         op::move_(16, RegId::SSP),
@@ -92,7 +92,7 @@ fn r94_architectural_differential_real_script_entry_and_single_step() {
 }
 
 #[test]
-fn r94_architectural_differential_dynamic_code_suffix() {
+fn instruction_loop_reads_modified_operands_from_live_memory() {
     // The fetch rule checks the start address. A legal unaligned fetch at SSP-1
     // therefore observes three live operand bytes in the owned stack above SSP.
     let encoded = op::movi(22, 0xabc).to_bytes();
@@ -116,7 +116,7 @@ fn r94_architectural_differential_dynamic_code_suffix() {
         .unwrap();
     let mut reference = fast.clone();
     let first = fast.fetch_instruction().unwrap();
-    let e = fast.stream_mixed94(first).unwrap_err();
+    let e = fast.run_instruction_loop(first).unwrap_err();
     let f = loop {
         match reference.execute::<false>() {
             Ok(ExecuteState::Proceed) => (),
@@ -142,7 +142,7 @@ fn random(state: &mut u64) -> u32 {
 }
 
 #[test]
-fn r94_architectural_differential_mixed_random_checked_transactions() {
+fn instruction_loop_matches_single_instruction_execution_for_random_scripts() {
     let mut retired = 0;
     for seed in 0_u64..96 {
         let mut state = seed.wrapping_add(9209);
@@ -218,7 +218,7 @@ fn r94_architectural_differential_mixed_random_checked_transactions() {
 }
 
 #[test]
-fn r94_architectural_differential_failures_and_control_edges() {
+fn instruction_loop_matches_single_instruction_execution_on_faults_and_jumps() {
     let mut invalid = op::move_(16, RegId::ONE).to_bytes();
     invalid[3] |= 1;
     let ends = [
@@ -259,7 +259,7 @@ fn r94_architectural_differential_failures_and_control_edges() {
 }
 
 #[test]
-fn r99_mask_stream_segments_alias_stack_and_meter() {
+fn masked_push_pop_preserves_register_groups_stack_and_gas() {
     let mask = (1 << 23) | 1;
     let code = words(&[
         op::movi(16, 11),
@@ -322,7 +322,7 @@ fn r99_mask_stream_segments_alias_stack_and_meter() {
 }
 
 #[test]
-fn r99_mask_stream_stack_faults_and_heap_overlap() {
+fn masked_push_pop_checks_stack_underflow_and_heap_overlap() {
     let code = words(&[op::pshl(1), op::poph(3), op::ret(RegId::ONE)]);
     let (state, vm, retired) = compare_entry(checked_vm(&code, 10000));
     assert_eq!(state, ProgramState::Revert(0));
@@ -341,7 +341,7 @@ fn r99_mask_stream_stack_faults_and_heap_overlap() {
 }
 
 #[test]
-fn r99_mask_stream_nested_call_frames() {
+fn masked_push_pop_preserves_registers_across_nested_calls() {
     use crate::call::Call;
     use fuel_asm::GTFArgs;
     use fuel_types::canonical::Serialize;

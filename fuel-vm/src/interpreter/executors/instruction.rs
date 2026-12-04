@@ -337,4 +337,4 @@ pub fn checked_nth_root(target: u64, nth_root: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests;
 
-mod engine94;
+mod instruction_loop;

@@ -32,7 +32,7 @@ std = [
     "rand?/std_rng",
     "serde?/default",
     "k256/std",
-    "ed25519-dalek/std",
+    "ed25519-dalek/alloc",
     "sha2/std",
     "p256/std",
     "ecdsa/std",
@@ -41,13 +41,16 @@ test-helpers = []
 
 [dependencies]
 base64ct = "=1.6" # HACK: transitive dependency breaking MSRV requirement
-coins-bip32 = { version = "0.8", default-features = false, optional = true }
-coins-bip39 = { version = "0.8", default-features = false, features = ["english"], optional = true }
-ecdsa = { version = "0.16", default-features = false }
-ed25519-dalek = { version = "2.0.0", default-features = false }
+coins-bip32 = { version = "0.17.2", default-features = false, optional = true }
+coins-bip39 = { version = "0.17.2", default-features = false, features = ["english"], optional = true }
+# Minimum patched transitive versions for RUSTSEC-2026-0387 and RUSTSEC-2026-0620.
+crypto-bigint = { version = "0.7.9", default-features = false }
+curve25519-dalek = { version = "5.1", default-features = false }
+ecdsa = { version = "0.17", default-features = false }
+ed25519-dalek = { version = "3.0", default-features = false }
 fuel-types = { workspace = true, default-features = false }
-k256 = { version = "0.13", default-features = false, features = ["digest", "ecdsa"] }
-p256 = { version = "0.13", default-features = false, features = ["digest", "ecdsa"] }
+k256 = { version = "0.14", default-features = false, features = ["digest", "ecdsa"] }
+p256 = { version = "0.14", default-features = false, features = ["digest", "ecdsa"] }
 rand = { version = "0.8", default-features = false, optional = true }
 # `rand` and `std` are used to further protect the blinders from side-channel attacks and won't compromise
 # the deterministic arguments of the signature (key, nonce, message), as defined in the RFC-6979

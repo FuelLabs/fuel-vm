@@ -41,11 +41,13 @@ where
 
     /// Reads the current instruction located in `$m[$pc]`,
     /// performing memory boundary checks.
-    fn fetch_instruction(&self) -> Result<[u8; 4], InterpreterError<S::DataError>> {
+    pub(in crate::interpreter) fn fetch_instruction(
+        &self,
+    ) -> Result<[u8; 4], InterpreterError<S::DataError>> {
         let pc = self.registers[RegId::PC];
 
         let raw_instruction: [u8; 4] =
-            self.memory().read_bytes(pc).map_err(|reason| {
+            self.memory().read_instruction(pc).map_err(|reason| {
                 InterpreterError::PanicInstruction(PanicInstruction::error(
                     reason,
                     0, // The value is meaningless since fetch was out-of-bounds
@@ -74,7 +76,7 @@ where
         self.instruction_per_inner::<PREDICATE>(raw)
     }
 
-    fn instruction_per_inner<const PREDICATE: bool>(
+    pub(in crate::interpreter) fn instruction_per_inner<const PREDICATE: bool>(
         &mut self,
         raw: [u8; 4],
     ) -> Result<ExecuteState, InterpreterError<S::DataError>> {
@@ -334,3 +336,5 @@ pub fn checked_nth_root(target: u64, nth_root: u64) -> Option<u64> {
 
 #[cfg(test)]
 mod tests;
+
+mod instruction_loop;

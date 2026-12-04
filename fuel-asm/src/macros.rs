@@ -1178,12 +1178,12 @@ macro_rules! impl_instructions {
         impl core::convert::TryFrom<u8> for Opcode {
             type Error = InvalidOpcode;
             fn try_from(u: u8) -> Result<Self, Self::Error> {
-                match u {
-                    $(
-                        $ix => Ok(Opcode::$Op),
-                    )*
-                    _ => Err(InvalidOpcode),
-                }
+                const OPCODES: [Option<Opcode>; 256] = {
+                    let mut table = [None; 256];
+                    $(table[$ix] = Some(Opcode::$Op);)*
+                    table
+                };
+                OPCODES[usize::from(u)].ok_or(InvalidOpcode)
             }
         }
 

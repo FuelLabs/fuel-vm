@@ -18,15 +18,10 @@ pub fn sign_prehashed(
     signing_key: &p256::ecdsa::SigningKey,
     message: &Message,
 ) -> Result<Bytes64, Error> {
-    let (signature, _) = signing_key
-        .sign_prehash_recoverable(&**message)
-        .map_err(|_| Error::FailedToSign)?;
+    let (signature, _) = signing_key.sign_prehash_recoverable(&**message);
+    let signature = signature.normalize_s();
 
-    let signature = signature.normalize_s().unwrap_or(signature);
-
-    // TODO: this is a hack to get the recovery id. The signature should be normalized
-    // before computing the recovery id, but p256 library doesn't support this, and
-    // instead always computes the recovery id from non-normalized signature.
+    // The recovery ID returned by signing describes the original S value.
     // So instead the recovery id is determined by checking which variant matches
     // the original public key.
 
@@ -59,7 +54,7 @@ pub fn sign_prehashed(
 /// i.e. 32 bytes of x coordinate and 32 bytes of y coordinate.
 #[cfg(feature = "test-helpers")]
 pub fn encode_pubkey(key: VerifyingKey) -> [u8; 64] {
-    let point = key.to_encoded_point(false);
+    let point = key.to_sec1_point(false);
     let mut result = [0u8; 64];
     result[..32].copy_from_slice(point.x().unwrap());
     result[32..].copy_from_slice(point.y().unwrap());
@@ -74,7 +69,7 @@ pub fn recover(signature: &Bytes64, message: &Message) -> Result<Bytes64, Error>
         p256::ecdsa::Signature::from_slice(&sig).map_err(|_| Error::InvalidSignature)?;
     let vk = VerifyingKey::recover_from_prehash(&**message, &sig, recid.into())
         .map_err(|_| Error::InvalidSignature)?;
-    let point = vk.to_encoded_point(false);
+    let point = vk.to_sec1_point(false);
     let mut raw = Bytes64::zeroed();
     raw[..32].copy_from_slice(point.x().unwrap());
     raw[32..].copy_from_slice(point.y().unwrap());
@@ -85,7 +80,10 @@ pub fn recover(signature: &Bytes64, message: &Message) -> Result<Bytes64, Error>
 mod tests {
     use super::*;
 
-    use p256::ecdsa::SigningKey;
+    use p256::{
+        ecdsa::SigningKey,
+        elliptic_curve::Generate,
+    };
     use rand::{
         Rng,
         SeedableRng,
@@ -94,15 +92,14 @@ mod tests {
 
     #[test]
     fn test_raw_recover() {
-        let mut rng = &mut StdRng::seed_from_u64(1234);
+        let rng = &mut StdRng::seed_from_u64(1234);
 
-        let signing_key = SigningKey::random(&mut rng);
+        let signing_key = SigningKey::generate_from_rng(&mut crate::rng::Rand08(rng));
         let verifying_key = signing_key.verifying_key();
 
         let message = Message::new([rng.r#gen(); 100]);
 
-        let (signature, recovery_id) =
-            signing_key.sign_prehash_recoverable(&*message).unwrap();
+        let (signature, recovery_id) = signing_key.sign_prehash_recoverable(&*message);
 
         let recovered =
             VerifyingKey::recover_from_prehash(&*message, &signature, recovery_id)
@@ -113,10 +110,10 @@ mod tests {
 
     #[test]
     fn test_secp256r1_recover_from_msg() {
-        let mut rng = &mut StdRng::seed_from_u64(1234);
+        let rng = &mut StdRng::seed_from_u64(1234);
 
         for _ in 0..100 {
-            let signing_key = SigningKey::random(&mut rng);
+            let signing_key = SigningKey::generate_from_rng(&mut crate::rng::Rand08(rng));
             let verifying_key = signing_key.verifying_key();
 
             let message = Message::new([rng.r#gen(); 100]);
@@ -133,13 +130,13 @@ mod tests {
 
     #[test]
     fn test_signature_and_recovery_id_encoding_roundtrip() {
-        let mut rng = &mut StdRng::seed_from_u64(1234);
+        let rng = &mut StdRng::seed_from_u64(1234);
 
         for _ in 0..100 {
             let message = Message::new([rng.r#gen(); 100]);
-            let signing_key = SigningKey::random(&mut rng);
-            let (signature, _) = signing_key.sign_prehash_recoverable(&*message).unwrap();
-            let signature = signature.normalize_s().unwrap_or(signature);
+            let signing_key = SigningKey::generate_from_rng(&mut crate::rng::Rand08(rng));
+            let (signature, _) = signing_key.sign_prehash_recoverable(&*message);
+            let signature = signature.normalize_s();
             let signature: [u8; 64] = signature.to_bytes().into();
 
             let recovery_id = RecoveryId::from_byte(0).unwrap().try_into().unwrap();

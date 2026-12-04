@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    call::Call,
     checked_transaction::IntoChecked,
     interpreter::{
         InterpreterParams,
@@ -8,6 +9,7 @@ use crate::{
     prelude::*,
 };
 use fuel_asm::{
+    GTFArgs,
     Instruction,
     op,
 };
@@ -17,6 +19,7 @@ use fuel_tx::{
     Script,
     TransactionBuilder,
 };
+use fuel_types::canonical::Serialize;
 
 type Vm = Interpreter<MemoryInstance, MemoryStorage, Script>;
 
@@ -33,6 +36,30 @@ fn checked_vm(code: &[[u8; 4]], gas: Word) -> Vm {
     let mut vm = Vm::with_storage(
         MemoryInstance::new(),
         MemoryStorage::default(),
+        InterpreterParams::new(0, &consensus),
+    );
+    vm.init_script(tx).unwrap();
+    vm
+}
+
+fn checked_call_vm(
+    context: &mut TestBuilder,
+    contract: ContractId,
+    script: Vec<Instruction>,
+) -> Vm {
+    let consensus = ConsensusParameters::standard();
+    let tx = context
+        .start_script(script, Call::new(contract, 0, 0).to_bytes().to_vec())
+        .script_gas_limit(1_000_000)
+        .contract_input(contract)
+        .fee_input()
+        .contract_output(&contract)
+        .build()
+        .into_ready(0, consensus.gas_costs(), consensus.fee_params(), None)
+        .unwrap();
+    let mut vm = Vm::with_storage(
+        MemoryInstance::new(),
+        context.get_storage().clone(),
         InterpreterParams::new(0, &consensus),
     );
     vm.init_script(tx).unwrap();
@@ -218,6 +245,37 @@ fn instruction_loop_matches_single_instruction_execution_for_random_scripts() {
 }
 
 #[test]
+fn instruction_loop_matches_single_instruction_execution_for_raw_operands() {
+    use Opcode::*;
+
+    let opcodes = [
+        MOVE, MOVI, NOT, AND, ANDI, OR, ORI, XOR, XORI, EQ, GT, LT, ADD, ADDI, SUB, SUBI,
+        MUL, MULI, LW, LB, SW, SB, MCP, MCPI, JAL, JNZF, JNZB, JMPF, JMPB, PSHL, PSHH,
+        POPL, POPH, CFEI, CFSI,
+    ];
+    let prelude = words(&[op::cfei(64), op::move_(16, RegId::SSP), op::movi(17, 8)]);
+    let mut seed = 1031;
+    for opcode in opcodes {
+        // All-zero operands exercise reserved destinations. All-one operands
+        // exercise nonzero reserved bits. The other cases vary the full operand word.
+        let operands = [0, u32::MAX]
+            .into_iter()
+            .chain((0..8).map(|_| random(&mut seed)));
+        for operands in operands {
+            let mut raw = operands.to_be_bytes();
+            raw[0] = opcode as u8;
+            let mut program = prelude.clone();
+            program.extend([raw, op::ret(RegId::ONE).to_bytes()]);
+            let (_, _, retired) = compare_entry(checked_vm(&program, 2_000));
+            assert!(
+                retired >= prelude.len(),
+                "execution did not reach {raw:02x?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn instruction_loop_matches_single_instruction_execution_on_faults_and_jumps() {
     let mut invalid = op::move_(16, RegId::ONE).to_bytes();
     invalid[3] |= 1;
@@ -342,9 +400,6 @@ fn masked_push_pop_checks_stack_underflow_and_heap_overlap() {
 
 #[test]
 fn masked_push_pop_preserves_registers_across_nested_calls() {
-    use crate::call::Call;
-    use fuel_asm::GTFArgs;
-    use fuel_types::canonical::Serialize;
     let mut context = TestBuilder::new(7331);
     let callee = vec![
         op::movi(16, 11),
@@ -355,6 +410,10 @@ fn masked_push_pop_preserves_registers_across_nested_calls() {
         op::movi(40, 0),
         op::poph(1),
         op::popl(1),
+        op::cfei(8),
+        op::sw(RegId::SSP, 16, 0),
+        op::lw(16, RegId::SSP, 0),
+        op::cfsi(8),
         op::log(16, 40, RegId::ZERO, RegId::ZERO),
         op::ret(16),
     ];
@@ -373,14 +432,14 @@ fn masked_push_pop_preserves_registers_across_nested_calls() {
         op::log(16, 40, RegId::ZERO, RegId::ZERO),
         op::ret(16),
     ];
-    let receipt = context
-        .start_script(script, Call::new(id, 0, 0).to_bytes().to_vec())
-        .script_gas_limit(1_000_000)
-        .contract_input(id)
-        .fee_input()
-        .contract_output(&id)
-        .execute();
-    let logs: Vec<_> = receipt
+    let caller_instruction_count = script.len();
+    let (state, vm, retired) = compare_entry(checked_call_vm(&mut context, id, script));
+    assert_eq!(state, ProgramState::Return(111));
+    assert!(
+        retired > caller_instruction_count,
+        "instruction loop did not run in the callee"
+    );
+    let logs: Vec<_> = vm
         .receipts()
         .iter()
         .filter_map(|r| match r {
@@ -389,4 +448,30 @@ fn masked_push_pop_preserves_registers_across_nested_calls() {
         })
         .collect();
     assert_eq!(logs, vec![(id, 11, 31), (ContractId::default(), 111, 222)]);
+}
+
+#[test]
+fn instruction_loop_rejects_callee_writes_to_the_callers_heap() {
+    let mut context = TestBuilder::new(1031);
+    let contract = context
+        .setup_contract(
+            vec![op::sw(RegId::HP, RegId::ONE, 0), op::ret(RegId::ONE)],
+            None,
+            None,
+        )
+        .contract_id;
+    let script = vec![
+        op::movi(16, 8),
+        op::aloc(16),
+        op::gtf_args(17, RegId::ZERO, GTFArgs::ScriptData),
+        op::call(17, RegId::ZERO, RegId::ZERO, RegId::CGAS),
+        op::ret(RegId::ONE),
+    ];
+    let (state, vm, _) = compare_entry(checked_call_vm(&mut context, contract, script));
+    assert_eq!(state, ProgramState::Revert(0));
+    assert!(vm.receipts().iter().any(|receipt| matches!(
+        receipt,
+        Receipt::Panic { id, reason, .. }
+            if *id == contract && reason.reason() == &PanicReason::MemoryOwnership
+    )));
 }

@@ -17,18 +17,17 @@ where
     V: Verifier,
 {
     /// Run consecutive supported script instructions and return the first unhandled
-    /// instruction. The flag indicates whether the loop completed any instructions.
+    /// instruction.
     #[inline]
     pub(in crate::interpreter) fn run_instruction_loop(
         &mut self,
         first: [u8; 4],
-    ) -> Result<([u8; 4], bool), InterpreterError<S::DataError>> {
+    ) -> Result<[u8; 4], InterpreterError<S::DataError>> {
         let mut raw = first;
-        let mut retired = false;
         loop {
             let word = u32::from_be_bytes(raw);
             let Ok(opcode) = Opcode::try_from(raw[0]) else {
-                return Ok((raw, retired));
+                return Ok(raw);
             };
             let a = ((word >> 18) & 63) as usize;
             let b = ((word >> 12) & 63) as usize;
@@ -256,10 +255,9 @@ where
                         Word::from(word & 0xff_ffff)
                     ));
                 }
-                _ => return Ok((raw, retired)),
+                _ => return Ok(raw),
             }
             self.registers[RegId::PC] = next;
-            retired = true;
             #[cfg(all(test, feature = "std", feature = "test-helpers"))]
             RETIRED.set(
                 RETIRED

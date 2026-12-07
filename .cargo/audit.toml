@@ -1,0 +1,7 @@
+[advisories]
+# The paste warning (RUSTSEC-2024-0436) is tracked in https://github.com/FuelLabs/fuel-vm/issues/924
+ignore = [
+    # Temporary exceptions pending the dependency upgrade in https://github.com/FuelLabs/fuel-vm/pull/1032
+    "RUSTSEC-2026-0387", # crypto-bigint
+    "RUSTSEC-2026-0620", # curve25519-dalek
+]

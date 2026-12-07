@@ -276,6 +276,19 @@ impl MemoryInstance {
         }
     }
 
+    /// Fetch a word of bytecode directly from the stack when it is resident there.
+    pub(super) fn read_instruction(&self, pc: Word) -> Result<[u8; 4], PanicReason> {
+        if let Ok(offset) = usize::try_from(pc)
+            && let Some(word) = self
+                .stack
+                .get(offset..)
+                .and_then(|tail| tail.first_chunk::<4>())
+        {
+            return Ok(*word);
+        }
+        self.read_bytes(pc)
+    }
+
     /// Reads a constant-sized byte array from memory, if possible.
     pub fn read_bytes<A: ToAddr, const C: usize>(
         &self,
@@ -857,16 +870,15 @@ pub(crate) fn push_selected_registers(
     try_update_stack_pointer(sp, ssp, hp, new_sp, memory)?;
 
     // Write the registers to the stack
-    let mut it = memory
+    let registers = program_regs.segment(segment);
+    let mut selected = bitmask;
+    for dst in memory
         .write_noownerchecks(write_at, write_size)?
-        .chunks_exact_mut(WORD_SIZE);
-    for (i, reg) in program_regs.segment(segment).iter().enumerate() {
-        if (bitmask & (1 << i)) != 0 {
-            let item = it
-                .next()
-                .expect("Memory range mismatched with register count");
-            item.copy_from_slice(&reg.to_be_bytes());
-        }
+        .chunks_exact_mut(WORD_SIZE)
+    {
+        let index = selected.trailing_zeros() as usize;
+        dst.copy_from_slice(&registers[index].to_be_bytes());
+        selected &= selected.wrapping_sub(1);
     }
 
     inc_pc(pc);
@@ -897,13 +909,12 @@ pub(crate) fn pop_selected_registers(
     try_update_stack_pointer(sp, ssp, hp, new_sp, memory)?;
 
     // Restore registers from the stack
-    let mut it = memory.read(new_sp, size_in_stack)?.chunks_exact(WORD_SIZE);
-    for (i, reg) in program_regs.segment_mut(segment).iter_mut().enumerate() {
-        if (bitmask & (1 << i)) != 0 {
-            let mut buf = [0u8; WORD_SIZE];
-            buf.copy_from_slice(it.next().expect("Count mismatch"));
-            *reg = Word::from_be_bytes(buf);
-        }
+    let registers = program_regs.segment_mut(segment);
+    let mut selected = bitmask;
+    for src in memory.read(new_sp, size_in_stack)?.chunks_exact(WORD_SIZE) {
+        let index = selected.trailing_zeros() as usize;
+        registers[index] = Word::from_be_bytes(src.try_into().expect("exact word chunk"));
+        selected &= selected.wrapping_sub(1);
     }
 
     inc_pc(pc);

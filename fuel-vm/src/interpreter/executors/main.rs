@@ -77,7 +77,6 @@ use fuel_tx::{
     Input,
     Receipt,
     ScriptExecutionResult,
-    Transaction,
     Upgrade,
     UpgradeMetadata,
     UpgradePurpose,
@@ -915,6 +914,8 @@ where
         // are handled below. If a new variant is added, the compiler will
         // emit an error.
         {
+            use fuel_tx::Transaction;
+
             let mint: Transaction = Transaction::mint(
                 Default::default(),
                 Default::default(),
@@ -1024,7 +1025,16 @@ where
                 // Check whether the instruction will be executed in a call context
                 let in_call = !self.frames.is_empty();
 
-                match self.execute::<false>() {
+                let outcome = self.fetch_instruction().and_then(|raw| {
+                    let raw = if self.debugger.is_active() {
+                        raw
+                    } else {
+                        self.run_instruction_loop(raw)?
+                    };
+                    self.instruction_per_inner::<false>(raw)
+                });
+
+                match outcome {
                     // Proceeding with the execution normally
                     Ok(ExecuteState::Proceed) => continue,
                     // Debugger events are returned directly to the caller

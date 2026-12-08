@@ -57,3 +57,35 @@ fn random_mnemonic_phrase() {
         SecretKey::new_from_mnemonic_phrase_with_path(&phrase, "m/44'/60'/0'/0/0")
             .expect("failed to create secret key from mnemonic phrase");
 }
+
+#[test]
+fn mnemonic_generation_preserves_the_rand_08_byte_sequence() {
+    use rand::{
+        SeedableRng,
+        rngs::StdRng,
+    };
+
+    let mut rng = StdRng::seed_from_u64(1031);
+    let phrase = crate::generate_mnemonic_phrase(&mut rng, 24).unwrap();
+    assert_eq!(
+        phrase,
+        concat!(
+            "expand assume wonder dentist heart agree aspect reject field attract before ",
+            "hotel game habit follow vague certain grain fly trim tired coach celery blossom"
+        ),
+    );
+    assert!(matches!(
+        crate::generate_mnemonic_phrase(&mut rng, 13),
+        Err(crate::Error::InvalidMnemonic)
+    ));
+}
+
+#[test]
+fn mnemonic_phrase_key_derivation_requires_canonical_spacing() {
+    let phrase =
+        " oblige salon price punch saddle immune slogan rare snap desert retire surprise";
+    assert!(matches!(
+        SecretKey::new_from_mnemonic_phrase_with_path(phrase, "m/44'/60'/0'/0/0"),
+        Err(crate::Error::InvalidMnemonic)
+    ));
+}

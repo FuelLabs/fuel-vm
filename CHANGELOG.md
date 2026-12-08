@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased (see .changes folder)]
 
+## [Version 0.66.5]
+
+### Changed
+- [1031](https://github.com/FuelLabs/fuel-vm/pull/1031): Speed up common FuelVM instructions with direct stack fetches and a shared instruction loop for scripts.
+
 ## [Version 0.66.4]
 
 ### Changed

@@ -58,7 +58,7 @@ jobs:
   cargo:
     needs:
       - check-changelog
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +132,7 @@ jobs:
 
   publish-codecov:
     name: Publish code coverage report on GitHub pages branch
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - cargo
     permissions: # Write access to push changes to pages
@@ -173,7 +173,7 @@ jobs:
 
 
   rustfmt:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v3
       - name: Install latest nightly
@@ -230,7 +230,7 @@ jobs:
   publish-wasm-packages-check:
     needs:
       - publish-check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v3
@@ -270,7 +270,7 @@ jobs:
     needs:
       - verifications-complete
     if: github.event_name == 'release' && github.event.action == 'published'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v2

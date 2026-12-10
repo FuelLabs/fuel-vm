@@ -302,7 +302,7 @@ jobs:
     needs:
       - publish
     if: github.event_name == 'release' && github.event.action == 'published'
-    runs-on: ubuntu-latest-x64-4x # must run on GitHub runner for NPM provenance
+    runs-on: ubuntu-24.04 # must run on GitHub runner for NPM provenance
     environment: npm-deploy
     permissions:
       id-token: write

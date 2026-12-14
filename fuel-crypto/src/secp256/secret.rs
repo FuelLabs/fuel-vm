@@ -146,6 +146,9 @@ impl SecretKey {
         use core::str::FromStr;
 
         let mnemonic = Mnemonic::<W>::new_from_phrase(phrase)?;
+        if mnemonic.to_phrase().as_str() != phrase {
+            return Err(Error::InvalidMnemonic);
+        }
         let path = DerivationPath::from_str(path)?;
         Self::new_from_mnemonic(path, mnemonic)
     }

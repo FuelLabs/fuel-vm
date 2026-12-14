@@ -16,7 +16,7 @@ use fuel_types::{
     Bytes32,
     Bytes64,
 };
-use k256::elliptic_curve::sec1::ToEncodedPoint;
+use k256::elliptic_curve::sec1::ToSec1Point;
 
 /// Asymmetric secp256k1 public key, i.e. verifying key, in uncompressed form.
 /// <https://github.com/FuelLabs/fuel-specs/blob/master/src/protocol/cryptographic-primitives.md#ecdsa-public-key-cryptography>
@@ -87,7 +87,7 @@ impl fmt::Display for PublicKey {
 
 impl From<k256::PublicKey> for PublicKey {
     fn from(key: k256::PublicKey) -> Self {
-        let point = key.to_encoded_point(false);
+        let point = key.to_sec1_point(false);
         let mut raw = Bytes64::zeroed();
         raw[..32].copy_from_slice(point.x().unwrap());
         raw[32..].copy_from_slice(point.y().unwrap());

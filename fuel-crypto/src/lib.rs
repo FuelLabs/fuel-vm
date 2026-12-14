@@ -17,6 +17,8 @@
 
 // Unused but needed for version pinning
 use base64ct as _;
+use crypto_bigint as _;
+use curve25519_dalek as _;
 
 // Satisfy unused_crate_dependencies lint for self-dependency enabling test features
 #[cfg(test)]
@@ -42,6 +44,8 @@ mod error;
 mod hasher;
 mod message;
 mod mnemonic;
+#[cfg(feature = "random")]
+mod rng;
 mod secp256;
 
 pub mod ed25519;

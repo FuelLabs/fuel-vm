@@ -14,13 +14,15 @@ use crate::{
 use crate::SecretKey;
 
 use k256::{
-    EncodedPoint,
+    Sec1Point,
     ecdsa::{
         RecoveryId,
         VerifyingKey,
     },
 };
 
+#[cfg(feature = "random")]
+use k256::elliptic_curve::Generate;
 #[cfg(feature = "random")]
 use rand::{
     CryptoRng,
@@ -30,7 +32,7 @@ use rand::{
 /// Generates a random secret key
 #[cfg(feature = "random")]
 pub fn random_secret(rng: &mut (impl CryptoRng + RngCore)) -> SecretKey {
-    k256::SecretKey::random(rng).into()
+    k256::SecretKey::generate_from_rng(&mut crate::rng::Rand08(rng)).into()
 }
 
 /// Derives the public key from a given secret key
@@ -48,15 +50,10 @@ pub fn public_key(secret: &SecretKey) -> PublicKey {
 pub fn sign(secret: &SecretKey, message: &Message) -> [u8; 64] {
     let sk: k256::SecretKey = secret.into();
     let sk: ecdsa::SigningKey<k256::Secp256k1> = sk.into();
-    let (signature, _recid) = sk
-        .sign_prehash_recoverable(&**message)
-        .expect("Infallible signature operation");
+    let (signature, _recid) = sk.sign_prehash_recoverable(&**message);
 
-    // TODO: this is a hack to get the recovery id. The signature should be normalized
-    // before computing the recovery id, but k256 library doesn't support this, and
-    // instead always computes the recovery id from non-normalized signature.
-    // So instead the recovery id is determined by checking which variant matches
-    // the original public key.
+    // Check the recovery IDs that Fuel's compact signature format can represent.
+    // The recovered key must match the original signing key.
 
     let recid1 = RecoveryId::new(false, false);
     let recid2 = RecoveryId::new(true, false);
@@ -105,7 +102,7 @@ pub fn verify(
 ) -> Result<(), Error> {
     use ecdsa::signature::hazmat::PrehashVerifier;
 
-    let vk = VerifyingKey::from_encoded_point(&EncodedPoint::from_untagged_bytes(
+    let vk = VerifyingKey::from_sec1_point(&Sec1Point::from_untagged_bytes(
         &public_key.into(),
     ))
     .map_err(|_| Error::InvalidPublicKey)?;

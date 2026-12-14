@@ -212,6 +212,10 @@ impl<Tx> GTFInput<'_, Tx> {
                 .policies()
                 .get(PolicyType::MaxFee)
                 .ok_or(PanicReason::PolicyIsNotSet)?,
+            GTFArgs::PolicyFeeAsset => tx
+                .policies()
+                .get(PolicyType::FeeAsset)
+                .ok_or(PanicReason::PolicyIsNotSet)?,
             GTFArgs::PolicyOwner => tx
                 .policies()
                 .get(PolicyType::Owner)

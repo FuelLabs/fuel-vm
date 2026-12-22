@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased (see .changes folder)]
 
+## [Version 0.67.0]
+
+### Breaking
+- [1029](https://github.com/FuelLabs/fuel-vm/pull/1029): This consensus change lets a Script pay its fee in the asset of a Change output selected by the signed `FeeAsset` policy. The block executor validates each Mint's asset. A Script is also rejected if its initial asset balances, including the base asset when it pays the fee, exceed `max_inputs`. Upgrade `fuel-crypto` to `k256` and `p256` 0.14, `ecdsa` 0.17, `coins-bip32` and `coins-bip39` 0.17, and `ed25519-dalek` 3. Require patched versions of `crypto-bigint` and `curve25519-dalek` to resolve RUSTSEC-2026-0387 and RUSTSEC-2026-0620. Callers passing concrete cryptography types across the `fuel-crypto` API must align dependency versions or convert through bytes. Mnemonic derivation paths with an index of 2^31 or more are now rejected.
+
+### Changed
+- [1037](https://github.com/FuelLabs/fuel-vm/pull/1037): Move CI off WarpBuild runners to GitHub-hosted runners.
+
 ## [Version 0.66.5]
 
 ### Changed

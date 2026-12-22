@@ -4,7 +4,10 @@ use criterion::{
     criterion_group,
     criterion_main,
 };
-use sha2::digest::Update;
+use k256::sha2::{
+    Digest,
+    Sha256,
+};
 
 fn signatures(c: &mut Criterion) {
     let message = b"New opinions are always suspected, and usually opposed, without any other reason but because they are not common.";
@@ -104,12 +107,7 @@ fn signatures(c: &mut Criterion) {
             VerifyingKey,
             signature::DigestVerifier,
         };
-        use sha2::{
-            Digest,
-            Sha256,
-        };
-
-        let digest = Sha256::new().chain(message);
+        let digest = Sha256::new_with_prefix(message);
 
         let key = [
             0x0c, 0xbf, 0xdc, 0xe0, 0xb6, 0xa6, 0x88, 0x89, 0x1a, 0x43, 0xea, 0xfb, 0x43,
@@ -119,12 +117,16 @@ fn signatures(c: &mut Criterion) {
         let key = SigningKey::from_bytes((&key).into()).expect("failed to create key");
         let verifying = VerifyingKey::from(key.clone());
 
-        let (signature, recovery_id) = key
-            .sign_digest_recoverable(digest.clone())
-            .expect("Failed to sign");
+        let (signature, recovery_id) = key.sign_digest_recoverable(digest.clone());
 
         verifying
-            .verify_digest(digest.clone(), &signature)
+            .verify_digest(
+                |hasher: &mut Sha256| {
+                    *hasher = digest.clone();
+                    Ok(())
+                },
+                &signature,
+            )
             .expect("failed to verify");
 
         let recovered =
@@ -182,7 +184,9 @@ fn signatures(c: &mut Criterion) {
                 use k256::ecdsa::signature::DigestSigner;
 
                 let sig: k256::ecdsa::Signature =
-                    key.sign_digest(black_box(digest.clone()));
+                    key.sign_digest(|hasher: &mut Sha256| {
+                        *hasher = black_box(digest.clone());
+                    });
 
                 sig
             })
@@ -222,7 +226,13 @@ fn signatures(c: &mut Criterion) {
             b.iter(|| {
                 use k256::ecdsa::signature::DigestVerifier;
 
-                verifying.verify_digest(black_box(digest.clone()), black_box(signature))
+                verifying.verify_digest(
+                    |hasher: &mut Sha256| {
+                        *hasher = black_box(digest.clone());
+                        Ok(())
+                    },
+                    black_box(signature),
+                )
             })
         },
     );

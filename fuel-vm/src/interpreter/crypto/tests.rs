@@ -2,11 +2,7 @@
 use alloc::vec;
 
 use fuel_crypto::SecretKey;
-use rand::{
-    RngCore,
-    SeedableRng,
-    rngs::StdRng,
-};
+use rand::RngCore;
 use rstest::rstest;
 
 use crate::consts::VM_MAX_RAM;
@@ -62,8 +58,6 @@ fn test_recover_secp256r1() -> SimpleResult<()> {
     use fuel_crypto::secp256r1::encode_pubkey;
     use p256::ecdsa::SigningKey;
 
-    let mut rng = &mut StdRng::seed_from_u64(8586);
-
     let mut memory: MemoryInstance = vec![1u8; MEM_SIZE].try_into().unwrap();
     let owner = OwnershipRegisters {
         sp: 1000,
@@ -78,7 +72,7 @@ fn test_recover_secp256r1() -> SimpleResult<()> {
     let sig_address = 0;
     let msg_address = 64;
 
-    let signing_key = SigningKey::random(&mut rng);
+    let signing_key = SigningKey::from_slice(&[2; 32]).unwrap();
     let verifying_key = signing_key.verifying_key();
 
     let message = Message::new([3u8; 100]);
@@ -119,7 +113,7 @@ fn test_verify_ed25519() -> SimpleResult<()> {
     let msg_address = sig_address + 64;
 
     let mut rng = rand::rngs::OsRng;
-    let signing_key = ed25519_dalek::SigningKey::generate(&mut rng);
+    let signing_key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
 
     let mut message = [0u8; 100];
     rng.fill_bytes(&mut message);

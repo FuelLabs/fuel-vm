@@ -39,7 +39,16 @@ where
         .policies()
         .get(PolicyType::MaxFee)
         .ok_or(ValidityError::TransactionMaxFeeNotSet)?;
-    deduct_max_fee_from_base_asset(&mut non_retryable_balances, base_asset_id, max_fee)?;
+    let balance = non_retryable_balances
+        .entry(tx.fee_asset_id(base_asset_id)?)
+        .or_default();
+    *balance =
+        balance
+            .checked_sub(max_fee)
+            .ok_or(ValidityError::InsufficientFeeAmount {
+                expected: max_fee,
+                provided: *balance,
+            })?;
 
     reduce_free_balances_by_coin_outputs(&mut non_retryable_balances, tx)?;
 
@@ -80,6 +89,8 @@ fn add_up_input_balances<T: field::Inputs>(
             // Sum data messages
             Input::MessageDataSigned(MessageDataSigned { amount, .. })
             | Input::MessageDataPredicate(MessageDataPredicate { amount, .. }) => {
+                // Base change on revert excludes retryable message funds.
+                non_retryable_balances.entry(*base_asset_id).or_default();
                 retryable_balance = retryable_balance.checked_add(*amount)?;
             }
             Input::Contract(_) => {}
@@ -87,22 +98,6 @@ fn add_up_input_balances<T: field::Inputs>(
     }
 
     Some((non_retryable_balances, retryable_balance))
-}
-
-fn deduct_max_fee_from_base_asset(
-    non_retryable_balances: &mut BTreeMap<AssetId, Word>,
-    base_asset_id: &AssetId,
-    max_fee: Word,
-) -> Result<(), ValidityError> {
-    let base_asset_balance = non_retryable_balances.entry(*base_asset_id).or_default();
-    *base_asset_balance = base_asset_balance.checked_sub(max_fee).ok_or(
-        ValidityError::InsufficientFeeAmount {
-            expected: max_fee,
-            provided: *base_asset_balance,
-        },
-    )?;
-
-    Ok(())
 }
 
 fn reduce_free_balances_by_coin_outputs(

@@ -44,7 +44,7 @@ mod error;
 mod hasher;
 mod message;
 mod mnemonic;
-#[cfg(feature = "random")]
+#[cfg(test)]
 mod rng;
 mod secp256;
 

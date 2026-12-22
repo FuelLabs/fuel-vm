@@ -29,10 +29,7 @@ mod tests {
         rngs::StdRng,
     };
 
-    use crate::{
-        message::Message,
-        secp256::SecretKey,
-    };
+    use crate::message::Message;
 
     use super::k1::{
         k256,
@@ -45,7 +42,8 @@ mod tests {
         let rng = &mut StdRng::seed_from_u64(1234);
 
         for case in 0..100 {
-            let secret = SecretKey::random(rng);
+            let secret = secp256k1::random_secret(&mut rng.clone());
+            assert_eq!(k256::random_secret(rng), secret);
             let message = Message::new(vec![rng.r#gen(); case]);
 
             let public_k = k256::public_key(&secret);

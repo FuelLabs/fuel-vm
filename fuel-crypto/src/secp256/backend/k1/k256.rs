@@ -22,7 +22,7 @@ use k256::{
 };
 
 #[cfg(feature = "random")]
-use k256::elliptic_curve::Generate;
+use fuel_types::Bytes32;
 #[cfg(feature = "random")]
 use rand::{
     CryptoRng,
@@ -32,7 +32,14 @@ use rand::{
 /// Generates a random secret key
 #[cfg(feature = "random")]
 pub fn random_secret(rng: &mut (impl CryptoRng + RngCore)) -> SecretKey {
-    k256::SecretKey::generate_from_rng(&mut crate::rng::Rand08(rng)).into()
+    // Match the secp256k1 backend, which returns the same key for the same RNG stream.
+    loop {
+        let mut bytes = [0u8; 32];
+        rng.fill_bytes(&mut bytes);
+        if let Ok(secret) = SecretKey::try_from(Bytes32::from(bytes)) {
+            return secret;
+        }
+    }
 }
 
 /// Derives the public key from a given secret key

@@ -157,7 +157,7 @@ mod da_compression {
             .expiration(100.into())
             .owner(0)
             .finalize_as_transaction();
-        let plain = include_bytes!("../fixtures/fee-policy-0.66.4.postcard");
+        let plain = include_bytes!("fixtures/fee-policy-0.66.4.postcard");
         assert_eq!(
             postcard::from_bytes::<latest_fuel_tx::Transaction>(plain).unwrap(),
             tx
@@ -165,7 +165,7 @@ mod da_compression {
         assert_eq!(postcard::to_allocvec(&tx).unwrap(), plain.as_slice());
 
         let compressed = tx.compress_with(&mut TestContext).await.unwrap();
-        let old = include_bytes!("../fixtures/fee-policy-0.66.4-compressed.postcard");
+        let old = include_bytes!("fixtures/fee-policy-0.66.4-compressed.postcard");
         assert_eq!(
             postcard::from_bytes::<latest_fuel_tx::CompressedTransaction>(old).unwrap(),
             compressed

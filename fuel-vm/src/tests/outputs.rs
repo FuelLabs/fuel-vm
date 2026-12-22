@@ -4,6 +4,7 @@ use alloc::{
 };
 
 use crate::{
+    checked_transaction::CheckError,
     interpreter::{
         CheckedMetadata,
         RuntimeBalances,
@@ -137,6 +138,26 @@ fn non_base_fee_asset_uses_only_input_assets_at_the_input_limit() {
     assert_eq!(balances.balance(&fee_asset), Some(6));
     assert_eq!(balances.balance(&other_asset), Some(20));
     assert_eq!(balances.balance(params.base_asset_id()), None);
+}
+
+#[test]
+fn script_balances_must_fit_the_input_limit_with_the_base_asset() {
+    let rng = &mut StdRng::seed_from_u64(2322);
+    let key = SecretKey::random(rng);
+    let mut params = ConsensusParameters::standard();
+    params.set_tx_params(params.tx_params().with_max_inputs(2));
+
+    let err = TransactionBuilder::script(vec![], vec![])
+        .add_unsigned_coin_input(key, rng.r#gen(), 10, [7; 32].into(), rng.r#gen())
+        .add_unsigned_coin_input(key, rng.r#gen(), 20, [8; 32].into(), rng.r#gen())
+        .finalize()
+        .into_checked(Default::default(), &params)
+        .unwrap_err();
+
+    assert_eq!(
+        err,
+        CheckError::Validity(ValidityError::TransactionInputsMax)
+    );
 }
 
 #[rstest::rstest]
